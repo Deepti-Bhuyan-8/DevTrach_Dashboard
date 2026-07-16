@@ -1,15 +1,1 @@
-version: '3.8'
-services:
-  db:
-    image: mysql:8.0
-    environment:
-      MYSQL_ROOT_PASSWORD: changeme
-      MYSQL_DATABASE: devtrach_db
-    ports:
-      - "3306:3306"
-    volumes:
-      - db_data:/var/lib/mysql
-
-volumes:
-  db_data:
-
+version: '3.8'\n\nservices:\n  db:\n    image: mysql:8.0\n    container_name: devtrach_mysql\n    environment:\n      MYSQL_ROOT_PASSWORD: changeme\n      MYSQL_DATABASE: devtrach_db\n      MYSQL_USER: devtrach\n      MYSQL_PASSWORD: devtrach_password\n    ports:\n      - \"3306:3306\"\n    volumes:\n      - db_data:/var/lib/mysql\n    networks:\n      - devtrach_network\n    healthcheck:\n      test: [\"CMD\", \"mysqladmin\", \"ping\", \"-h\", \"localhost\"]\n      timeout: 20s\n      retries: 10\n\n  backend:\n    build:\n      context: ./backend\n      dockerfile: Dockerfile\n    container_name: devtrach_backend\n    environment:\n      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/devtrach_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC\n      SPRING_DATASOURCE_USERNAME: devtrach\n      SPRING_DATASOURCE_PASSWORD: devtrach_password\n      APP_JWT_SECRET: your-secret-key-change-this-in-production-with-a-long-secure-value-at-least-32-characters\n      SPRING_JPA_HIBERNATE_DDL_AUTO: update\n    ports:\n      - \"8080:8080\"\n    depends_on:\n      db:\n        condition: service_healthy\n    networks:\n      - devtrach_network\n    healthcheck:\n      test: [\"CMD\", \"curl\", \"-f\", \"http://localhost:8080/actuator/health\"]\n      timeout: 10s\n      retries: 5\n\n  frontend:\n    build:\n      context: ./frontend\n      dockerfile: Dockerfile\n      args:\n        VITE_API_URL: http://localhost:8080/api\n    container_name: devtrach_frontend\n    ports:\n      - \"5173:5173\"\n    depends_on:\n      - backend\n    networks:\n      - devtrach_network\n\nnetworks:\n  devtrach_network:\n    driver: bridge\n\nvolumes:\n  db_data:\n

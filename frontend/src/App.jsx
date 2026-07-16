@@ -1,47 +1,30 @@
-import React, {useEffect, useState} from 'react'
-import axios from 'axios'
+import React, { useEffect } from 'react'
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import LoginPage from './pages/LoginPage'
+import RegisterPage from './pages/RegisterPage'
+import DashboardPage from './pages/DashboardPage'
+import ProtectedRoute from './components/ProtectedRoute'
+import './styles/App.css'
 
-const API = process.env.REACT_APP_API_URL || 'http://localhost:8080/api'
-
-function App(){
-  const [token, setToken] = useState(localStorage.getItem('token'))
-  const [tasks, setTasks] = useState([])
-
-  useEffect(()=>{
-    if(token){
-      axios.get(API + '/tasks', { headers: { Authorization: `Bearer ${token}` } }).then(r=> setTasks(r.data)).catch(()=> setTasks([]))
-    }
-  }, [token])
-
-  const loginDemo = async ()=>{
-    try{
-      const res = await axios.post(API + '/auth/login', { username: 'demo', password: 'demo' })
-      setToken(res.data.token)
-      localStorage.setItem('token', res.data.token)
-    }catch(e){
-      alert('login failed, register first via API')
-    }
-  }
-
+function App() {
   return (
-    <div style={{padding:20,fontFamily:'Arial'}}>
-      <h1>DevTrach Dashboard (frontend)</h1>
-      {!token ? (
-        <div>
-          <p>No token. Click demo login (make sure user exists via API)</p>
-          <button onClick={loginDemo}>Login Demo</button>
-        </div>
-      ) : (
-        <div>
-          <h2>Your tasks</h2>
-          <ul>
-            {tasks.map(t=> <li key={t.id}>{t.title} - {t.status}</li>)}
-          </ul>
-        </div>
-      )}
-    </div>
+    <Router>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route 
+          path="/dashboard" 
+          element={
+            <ProtectedRoute>
+              <DashboardPage />
+            </ProtectedRoute>
+          } 
+        />
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      </Routes>
+    </Router>
   )
 }
 
 export default App
-

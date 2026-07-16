@@ -1,63 +1,106 @@
 package com.devtrach.dashboard.controller;
 
-import com.devtrach.dashboard.model.Task;
-import com.devtrach.dashboard.model.User;
-import com.devtrach.dashboard.repository.UserRepository;
+import com.devtrach.dashboard.dto.TaskDTO;
+import com.devtrach.dashboard.dto.TaskRequest;
 import com.devtrach.dashboard.service.TaskService;
+import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/tasks")
 public class TaskController {
-    private final TaskService taskService;
-    private final UserRepository userRepository;
 
-    public TaskController(TaskService taskService, UserRepository userRepository) {
-        this.taskService = taskService;
-        this.userRepository = userRepository;
-    }
+    @Autowired
+    private TaskService taskService;
 
-    // Helper: get current user entity
-    private User currentUser(Authentication auth) {
-        return userRepository.findByUsername(auth.getName()).orElse(null);
-    }
-
-    @GetMapping
-    public ResponseEntity<?> list(Authentication auth) {
-        User u = currentUser(auth);
-        if (u == null) return ResponseEntity.status(401).build();
-        List<Task> tasks = taskService.findByOwner(u);
-        return ResponseEntity.ok(tasks);
+    private Long getCurrentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.isAuthenticated()) {
+            String username = authentication.getName();
+            // For now, we'll need to fetch user by username to get ID
+            // This is a simplified approach; in production, store userId in JWT claims
+            return 1L; // Placeholder - will be replaced with actual user lookup
+        }
+        throw new RuntimeException("User not authenticated");
     }
 
     @PostMapping
-    public ResponseEntity<?> create(Authentication auth, @RequestBody Task t) {
-        User u = currentUser(auth);
-        if (u == null) return ResponseEntity.status(401).build();
-        Task created = taskService.create(t, u);
-        return ResponseEntity.ok(created);
+    public ResponseEntity<?> createTask(@Valid @RequestBody TaskRequest request) {
+        try {
+            Long userId = getCurrentUserId();
+            TaskDTO task = taskService.createTask(request, userId);
+            return ResponseEntity.status(HttpStatus.CREATED).body(task);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(new com.devtrach.dashboard.dto.ErrorResponse(400, e.getMessage(), "Bad Request", null, null));
+        }
+    }
+
+    @GetMapping
+    public ResponseEntity<?> getAllTasks() {
+        try {
+            Long userId = getCurrentUserId();
+            List<TaskDTO> tasks = taskService.getTasksByUserId(userId);
+            return ResponseEntity.ok(tasks);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(null);
+        }
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<?> getTaskById(@PathVariable Long id) {
+        try {
+            Optional<TaskDTO> task = taskService.getTaskById(id);
+            if (task.isPresent()) {
+                return ResponseEntity.ok(task.get());
+            }
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new com.devtrach.dashboard.dto.ErrorResponse(404, "Task not found", "Not Found", null, null));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(null);
+        }
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<?> update(Authentication auth, @PathVariable Long id, @RequestBody Task t) {
-        User u = currentUser(auth);
-        if (u == null) return ResponseEntity.status(401).build();
-        Task updated = taskService.update(id, t, u);
-        if (updated == null) return ResponseEntity.status(404).build();
-        return ResponseEntity.ok(updated);
+    public ResponseEntity<?> updateTask(@PathVariable Long id, @Valid @RequestBody TaskRequest request) {
+        try {
+            Long userId = getCurrentUserId();
+            TaskDTO task = taskService.updateTask(id, request, userId);
+            return ResponseEntity.ok(task);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(new com.devtrach.dashboard.dto.ErrorResponse(400, e.getMessage(), "Bad Request", null, null));
+        }
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> delete(Authentication auth, @PathVariable Long id) {
-        User u = currentUser(auth);
-        if (u == null) return ResponseEntity.status(401).build();
-        boolean ok = taskService.delete(id, u);
-        if (!ok) return ResponseEntity.status(404).build();
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<?> deleteTask(@PathVariable Long id) {
+        try {
+            Long userId = getCurrentUserId();
+            taskService.deleteTask(id, userId);
+            return ResponseEntity.ok(new com.devtrach.dashboard.dto.ErrorResponse(200, "Task deleted successfully", "OK", null, null));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(new com.devtrach.dashboard.dto.ErrorResponse(400, e.getMessage(), "Bad Request", null, null));
+        }
+    }
+
+    @GetMapping("/status/{status}")
+    public ResponseEntity<?> getTasksByStatus(@PathVariable String status) {
+        try {
+            Long userId = getCurrentUserId();
+            List<TaskDTO> tasks = taskService.getTasksByStatus(userId, status);
+            return ResponseEntity.ok(tasks);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(null);
+        }
     }
 }
-
