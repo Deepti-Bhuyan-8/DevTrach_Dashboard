@@ -3,48 +3,72 @@ package com.devtrach.dashboard.controller;
 import com.devtrach.dashboard.dto.AuthRequest;
 import com.devtrach.dashboard.dto.AuthResponse;
 import com.devtrach.dashboard.model.User;
-import com.devtrach.dashboard.repository.UserRepository;
-import com.devtrach.dashboard.security.JwtUtil;
+import com.devtrach.dashboard.security.JwtTokenProvider;
+import com.devtrach.dashboard.service.UserService;
+import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
-    private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
-    private final AuthenticationManager authenticationManager;
-    private final JwtUtil jwtUtil;
 
-    public AuthController(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                          AuthenticationManager authenticationManager, JwtUtil jwtUtil) {
-        this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.authenticationManager = authenticationManager;
-        this.jwtUtil = jwtUtil;
-    }
+    @Autowired
+    private UserService userService;
+
+    @Autowired
+    private JwtTokenProvider tokenProvider;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody AuthRequest req) {
-        if (userRepository.existsByUsername(req.getUsername())) {
-            return ResponseEntity.badRequest().body(Map.of("error", "username_taken"));
+    public ResponseEntity<?> register(@Valid @RequestBody AuthRequest request) {
+        try {
+            User user = userService.registerUser(request);
+            String token = tokenProvider.generateToken(user.getUsername());
+            AuthResponse response = new AuthResponse(token, user.getUsername(), user.getId(), "Registration successful");
+            return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(new AuthResponse(null, null, null, e.getMessage()));
         }
-        User u = new User(req.getUsername(), passwordEncoder.encode(req.getPassword()));
-        userRepository.save(u);
-        String token = jwtUtil.generateToken(u.getUsername());
-        return ResponseEntity.ok(new AuthResponse(token));
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody AuthRequest req) {
-        authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(req.getUsername(), req.getPassword()));
-        String token = jwtUtil.generateToken(req.getUsername());
-        return ResponseEntity.ok(new AuthResponse(token));
+    public ResponseEntity<?> login(@Valid @RequestBody AuthRequest request) {
+        try {
+            Optional<User> optionalUser = userService.findByUsername(request.getUsername());
+            if (optionalUser.isPresent()) {
+                User user = optionalUser.get();
+                if (passwordEncoder.matches(request.getPassword(), user.getPassword())) {
+                    String token = tokenProvider.generateToken(user.getUsername());
+                    AuthResponse response = new AuthResponse(token, user.getUsername(), user.getId(), "Login successful");
+                    return ResponseEntity.ok(response);
+                }
+            }
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(new AuthResponse(null, null, null, "Invalid username or password"));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(new AuthResponse(null, null, null, e.getMessage()));
+        }
+    }
+
+    @PostMapping("/validate")
+    public ResponseEntity<?> validateToken(@RequestHeader("Authorization") String token) {
+        if (token.startsWith("Bearer ")) {
+            token = token.substring(7);
+        }
+        if (tokenProvider.validateToken(token)) {
+            String username = tokenProvider.getUsernameFromToken(token);
+            return ResponseEntity.ok(new AuthResponse(token, username, null, "Valid token"));
+        }
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new AuthResponse(null, null, null, "Invalid token"));
     }
 }
-
